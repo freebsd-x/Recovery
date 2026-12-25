@@ -1,0 +1,12 @@
+{
+  "name": "Recovery",
+  "version": "1.0.0",
+  "identifier": "com.freebsdx.recovery",
+  "executable": "bin/recovery",
+  "icon": "Resources/icon.svg",
+  "only_with": "/etc/freebsdx-recovery",
+  "permissions": [
+    "com.freebsdx.permission.UI"
+  ],
+  "mime_types": []
+}
