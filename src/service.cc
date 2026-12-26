@@ -26,11 +26,22 @@ public:
             rows([then] (const std::vector<RecoveryRow>& all) {
                 System s;
                 s.found = true;
+                for (const auto& r : all) s.locked = s.locked || kind(r) == RecoveryRowKind::Locked;
                 for (const auto& r : all)
                     if (kind(r) == RecoveryRowKind::Admin) s.admins.push_back({str(r.name_), str(r.full_name_)});
                 then(s);
             });
         });
+    }
+    void openDisk(const std::string& password, std::function<void(std::string)> then) override {
+        RecoveryKey k{};
+        if (password.size() >= sizeof(k.password_)) { then("That password isn't right"); return; }
+        put(k.password_, password);
+        call("Recovery", RecoveryOpcode::OpenDisk, k, [then = std::move(then)](const XBusMessage& m) {
+            const auto r = as<InstallResult>(m);
+            then(r.ok_ ? "" : str(r.why_));
+        });
+        ::explicit_bzero(&k, sizeof(k));
     }
     void unlock(const std::string& login, const std::string& password, std::function<void(std::string, Details)> then) override {
         RecoveryKey k{};

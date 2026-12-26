@@ -17,6 +17,7 @@ struct Env { std::string name; bool now = false; };         // now: the one the 
 
 struct System {
     bool found = false;                     // false: the disk can't be read, or has no FreeBSD-X
+    bool locked = false;                    // it's encrypted, and its password comes first (then look again)
     std::vector<Person> admins;             // who may use Recovery
 };
 struct Details {                            // only once unlocked
@@ -43,6 +44,8 @@ class Service {
 public:
     virtual ~Service() = default;
     virtual void look(std::function<void(System)> then) = 0;
+    // An encrypted disk's: "" once it's open, or why it isn't.
+    virtual void openDisk(const std::string& password, std::function<void(std::string)> then) = 0;
     // "" and the details, or why not.
     virtual void unlock(const std::string& login, const std::string& password, std::function<void(std::string, Details)> then) = 0;
     virtual void online(std::function<void(bool)> then) = 0;

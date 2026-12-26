@@ -74,6 +74,7 @@ private:
         wrong_ = say_ = nullptr;
         bar_ = nullptr;
         focus_ = nullptr;
+        left("Back", [this] { go(Page::Home); });
         back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password);
         next_->setVisibility(true);
         switch (page_) {
@@ -88,6 +89,11 @@ private:
         XApplication::requestFrame();
     }
     // The button at the bottom right: what it's called and does.
+    void left(const char* label, std::function<void()> on) {
+        back_->setText(tr(label));
+        back_->setAccessibilityLabel(tr(label));
+        back_->setOnPressed(std::move(on));
+    }
     void main(const char* label, std::function<void()> on) {
         next_->setText(tr(label));
         next_->setAccessibilityLabel(tr(label));
@@ -95,7 +101,7 @@ private:
     }
     void enable() {
         bool ok = !waiting_;
-        if (page_ == Page::Unlock && system_.found) ok = ok && !password_.empty() && !system_.admins.empty();
+        if (page_ == Page::Unlock && system_.found) ok = ok && !password_.empty() && (system_.locked || !system_.admins.empty());
         if (page_ == Page::GoBack) ok = ok && !env_.empty();
         if (page_ == Page::Reinstall) ok = ok && online_;
         if (page_ == Page::Password) ok = ok && !*recovery::passwordWrong(new_, again_);
@@ -155,6 +161,20 @@ private:
             main("Look again", [this] { looked_ = false; show(); look(); });
             return;
         }
+        if (system_.locked) {
+            title_->setText(tr("The disk is encrypted"));
+            say("Its password is the one this computer asks for when it starts.");
+            auto f = secret("Password for the disk", password_, [this] { openDisk(); });
+            add(setting("Password for the disk", nullptr, f));
+            if (!wrong_say_.empty()) warn(wrong_say_);
+            // (The loader starts Recovery after a few wrong ones, even if the last was right.)
+            say("Nothing to repair, only a mistyped password? Restart, and type it again.");
+            left("Restart", [this] { service_->restart(); });
+            back_->setVisibility(true);
+            main("Continue", [this] { openDisk(); });
+            focus_ = f;
+            return;
+        }
         say("Recovery can mend the FreeBSD-X on this computer. "
             "The password is that of someone who may manage this computer.");
         add(setting("Administrator", nullptr, people(system_.admins, admin_, "Administrator")));
@@ -163,6 +183,19 @@ private:
         if (!wrong_say_.empty()) warn(wrong_say_);
         main("Continue", [this] { unlock(); });
         focus_ = f;
+    }
+    void openDisk() {
+        if (next_->isDisabled()) return;
+        waiting_ = true;
+        enable();
+        service_->openDisk(password_, [this](const std::string& why) {
+            waiting_ = false;
+            wipe(password_);
+            wrong_say_ = why;
+            if (why.empty()) { looked_ = false; look(); }
+            show();
+            XApplication::announce(title_->getText());
+        });
     }
     void unlock() {
         if (next_->isDisabled()) return;
