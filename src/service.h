@@ -23,9 +23,10 @@ struct System {
 struct Details {                            // only once unlocked
     std::vector<Person> people;
     std::vector<Env> envs;                  // the newest first
+    bool fresh = false;                     // the system as it was installed is kept: Reset can be done
 };
 
-enum class What : uint8_t { GoBack, Reinstall, Check, Password, Copy };
+enum class What : uint8_t { GoBack, Reinstall, Check, Password, Copy, Reset };
 struct Action {
     What what = What::Check;
     std::string env;                        // GoBack

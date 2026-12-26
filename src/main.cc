@@ -77,7 +77,7 @@ private:
         bar_ = nullptr;
         focus_ = nullptr;
         left("Back", [this] { go(Page::Home); });
-        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password || page_ == Page::Copy);
+        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password || page_ == Page::Copy || page_ == Page::Reset);
         next_->setVisibility(true);
         switch (page_) {
         case Page::Unlock:    unlockPage(); break;
@@ -86,6 +86,7 @@ private:
         case Page::Reinstall: reinstallPage(); break;
         case Page::Password:  passwordPage(); break;
         case Page::Copy:      copyPage(); break;
+        case Page::Reset:     resetPage(); break;
         case Page::Working:   workingPage(); break;
         }
         enable();
@@ -233,6 +234,7 @@ private:
         choice(ICON_DRIVE, "Check the disk", "Reads all of it, and mends what it can", [this] { begin({.what = What::Check, .env = "", .login = "", .password_hash = ""}); });
         choice(ICON_LOCK, "Set a new password", "For anyone who has forgotten theirs", [this] { go(Page::Password); });
         choice(ICON_FOLDER, "Copy files to a USB stick", "For when nothing else helps, or before the disk is erased", [this] { go(Page::Copy); });
+        if (details_.fresh) choice(ICON_RESET, "Reset this computer", "As it was when it was new. Your files and accounts stay", [this] { go(Page::Reset); });
         main("Restart", [this] { service_->restart(); });
     }
 
@@ -301,13 +303,21 @@ private:
             if (changed && page_ == Page::Reinstall) show();
         });
     }
+    static W line(const char* icon, const char* what) {
+        auto i = std::make_shared<TextWidget>(icon, textSize(TextRole::Title));
+        i->setColor(ThemeRole::AccentText);
+        return row({i, text(tr(what), TextRole::Subtitle)}, 14);
+    }
+    void resetPage() {
+        say("FreeBSD-X goes back to how it was when it was put on this computer. Nothing is downloaded, and it takes a minute.");
+        add(card(column({line(ICON_CHECK, "Everyone's files, accounts and networks stay"),
+                         line(ICON_CHECK, "The system there is now is kept, to go back to"),
+                         line(ICON_WARNING, "Programs you added have to be added again"),
+                         line(ICON_WARNING, "Updates since then have to be installed again")}, 10)));
+        main("Reset", [this] { begin({.what = What::Reset, .env = "", .login = "", .password_hash = ""}); });
+    }
     void reinstallPage() {
         say("The newest FreeBSD-X is downloaded and put in beside the one there is now.");
-        const auto line = [](const char* icon, const char* what) {
-            auto i = std::make_shared<TextWidget>(icon, textSize(TextRole::Title));
-            i->setColor(ThemeRole::AccentText);
-            return row({i, text(tr(what), TextRole::Subtitle)}, 14);
-        };
         add(card(column({line(ICON_CHECK, "Your files, accounts, networks and settings stay"),
                          line(ICON_CHECK, "The system there is now is kept, to go back to"),
                          line(ICON_WARNING, "Programs you added have to be added again")}, 10)));
@@ -377,11 +387,12 @@ private:
             const auto room = recovery::roomOf(progress_.error);
             const std::string why = room.empty() ? tr(progress_.error) : trf("There isn't enough room on the stick. The files need {0}, and {1} is free.", {room[0], room[1]});
             for (const auto& l : wrapped(why)) add(text(l, TextRole::Subtitle));
-            if (what_ == What::Reinstall || what_ == What::GoBack) say("The computer still starts the way it did before.");
+            if (recovery::thenRestart(what_, {.state = State::Done})) say("The computer still starts the way it did before.");
         } else if (progress_.state == State::Cancelled) {
             say(what_ == What::Copy ? "What was copied until then is on the stick." : what_ == What::Reinstall ? "The computer still starts the way it did before." : "Nothing was changed.");
         } else if (what_ == What::GoBack) say("Restart, and the computer starts the version you chose.");
         else if (what_ == What::Reinstall) say("Restart, and sign in with the same name and password as before.");
+        else if (what_ == What::Reset) say("Restart, and sign in with the same name and password as before. Then look for updates in Settings.");
         else if (what_ == What::Password) say("It works from the next start on.");
         else if (what_ == What::Copy) {
             for (const auto& l : wrapped(trf("They are in the folder \"{0}\" on the stick.", {progress_.folder}))) add(text(l, TextRole::Subtitle));

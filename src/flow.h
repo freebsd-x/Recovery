@@ -8,7 +8,7 @@
 
 namespace recovery {
 
-enum class Page : uint8_t { Unlock, Home, GoBack, Reinstall, Password, Copy, Working };
+enum class Page : uint8_t { Unlock, Home, GoBack, Reinstall, Password, Copy, Reset, Working };
 
 inline const char* titleOf(Page p) {
     switch (p) {
@@ -18,6 +18,7 @@ inline const char* titleOf(Page p) {
     case Page::Reinstall: return "Reinstall FreeBSD-X";
     case Page::Password:  return "Set a new password";
     case Page::Copy:      return "Copy files to a USB stick";
+    case Page::Reset:     return "Reset this computer";
     case Page::Working:   return "";                            // (by what it's doing)
     }
     return "";
@@ -53,6 +54,7 @@ inline const char* workingTitle(What w) {
     case What::Check:     return "Checking the disk";
     case What::Password:  return "Setting the password";
     case What::Copy:      return "Copying the files";
+    case What::Reset:     return "Resetting this computer";
     }
     return "";
 }
@@ -64,13 +66,14 @@ inline const char* endTitle(What w, const Progress& p) {
     case What::Reinstall: return "FreeBSD-X is reinstalled";
     case What::Check:     return p.damage ? "The disk has damage" : "The disk is fine";
     case What::Password:  return "The password is set";
+    case What::Reset:     return "This computer is reset";
     case What::Copy:      return p.missed ? "Most files are copied" : "The files are copied";
     }
     return "";
 }
 // Whether the next thing is to restart (or to go on choosing).
 inline bool thenRestart(What w, const Progress& p) {
-    return p.state == Progress::State::Done && (w == What::GoBack || w == What::Reinstall);
+    return p.state == Progress::State::Done && (w == What::GoBack || w == What::Reinstall || w == What::Reset);
 }
 inline bool canStop(What w) { return w == What::Reinstall || w == What::Check || w == What::Copy; }
 

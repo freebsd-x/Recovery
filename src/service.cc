@@ -58,6 +58,7 @@ public:
                     if (kind(r) == RecoveryRowKind::Person) d.people.push_back({str(r.name_), str(r.full_name_)});
                     if (kind(r) == RecoveryRowKind::Env || kind(r) == RecoveryRowKind::EnvNow)
                         d.envs.push_back({str(r.name_), kind(r) == RecoveryRowKind::EnvNow});
+                    d.fresh = d.fresh || kind(r) == RecoveryRowKind::Fresh;
                 }
                 then("", d);
             });
