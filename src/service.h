@@ -25,12 +25,14 @@ struct Details {                            // only once unlocked
     std::vector<Env> envs;                  // the newest first
 };
 
-enum class What : uint8_t { GoBack, Reinstall, Check, Password };
+enum class What : uint8_t { GoBack, Reinstall, Check, Password, Copy };
 struct Action {
     What what = What::Check;
     std::string env;                        // GoBack
-    std::string login, password_hash;       // Password
+    std::string login, password_hash;       // Password; Copy: whose files
+    std::string stick = {};                 // Copy: to which, "da0s1"
 };
+struct Stick { std::string dev, name; uint64_t bytes = 0; };
 
 struct Progress {
     enum class State : uint8_t { Idle, Running, Done, Failed, Cancelled };
@@ -38,6 +40,8 @@ struct Progress {
     int percent = -1;                       // -1: not known
     std::string say, error;
     bool damage = false;                    // Check, Done: something couldn't be mended
+    uint64_t missed = 0;                    // Copy, Done: files that couldn't be copied,
+    std::string folder = {};                // and where the others are
 };
 
 class Service {
@@ -49,6 +53,9 @@ public:
     // "" and the details, or why not.
     virtual void unlock(const std::string& login, const std::string& password, std::function<void(std::string, Details)> then) = 0;
     virtual void online(std::function<void(bool)> then) = 0;
+    virtual void sticks(std::function<void(std::vector<Stick>)> then) = 0;
+    // "" when it can be taken out, or why not.
+    virtual void eject(const std::string& stick, std::function<void(std::string)> then) = 0;
     virtual void start(const Action& a, std::function<void(std::string)> then) = 0;
     virtual void progress(std::function<void(Progress)> then) = 0;
     virtual void cancel() = 0;

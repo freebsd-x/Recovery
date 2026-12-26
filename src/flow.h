@@ -2,12 +2,13 @@
 // Recovery's pages, and what they say that has to be worked out. No widgets.
 #include "service.h"
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 
 namespace recovery {
 
-enum class Page : uint8_t { Unlock, Home, GoBack, Reinstall, Password, Working };
+enum class Page : uint8_t { Unlock, Home, GoBack, Reinstall, Password, Copy, Working };
 
 inline const char* titleOf(Page p) {
     switch (p) {
@@ -16,6 +17,7 @@ inline const char* titleOf(Page p) {
     case Page::GoBack:    return "Go back to an earlier version";
     case Page::Reinstall: return "Reinstall FreeBSD-X";
     case Page::Password:  return "Set a new password";
+    case Page::Copy:      return "Copy files to a USB stick";
     case Page::Working:   return "";                            // (by what it's doing)
     }
     return "";
@@ -50,6 +52,7 @@ inline const char* workingTitle(What w) {
     case What::Reinstall: return "Reinstalling FreeBSD-X";
     case What::Check:     return "Checking the disk";
     case What::Password:  return "Setting the password";
+    case What::Copy:      return "Copying the files";
     }
     return "";
 }
@@ -61,6 +64,7 @@ inline const char* endTitle(What w, const Progress& p) {
     case What::Reinstall: return "FreeBSD-X is reinstalled";
     case What::Check:     return p.damage ? "The disk has damage" : "The disk is fine";
     case What::Password:  return "The password is set";
+    case What::Copy:      return p.missed ? "Most files are copied" : "The files are copied";
     }
     return "";
 }
@@ -68,6 +72,23 @@ inline const char* endTitle(What w, const Progress& p) {
 inline bool thenRestart(What w, const Progress& p) {
     return p.state == Progress::State::Done && (w == What::GoBack || w == What::Reinstall);
 }
-inline bool canStop(What w) { return w == What::Reinstall || w == What::Check; }
+inline bool canStop(What w) { return w == What::Reinstall || w == What::Check || w == What::Copy; }
+
+// "15.5 GB", as sticks are sold.
+inline std::string sizeOf(uint64_t bytes) {
+    const char* const units[] = {"MB", "GB", "TB"};
+    uint64_t tenths = bytes / 100'000;
+    int u = 0;
+    while (tenths >= 10'000 && u < 2) { tenths /= 1000; ++u; }
+    return std::to_string(tenths / 10) + (tenths < 1000 && tenths % 10 ? "." + std::to_string(tenths % 10) : "") + " " + units[u];
+}
+// "room:<needed>:<free>": the two sizes; empty when it says something else.
+inline std::vector<std::string> roomOf(std::string_view error) {
+    if (!error.starts_with("room:")) return {};
+    error.remove_prefix(5);
+    const size_t colon = error.find(':');
+    if (colon == std::string_view::npos) return {};
+    return {sizeOf(std::strtoull(std::string(error.substr(0, colon)).c_str(), nullptr, 10)), sizeOf(std::strtoull(std::string(error.substr(colon + 1)).c_str(), nullptr, 10))};
+}
 
 }  // namespace recovery

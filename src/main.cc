@@ -8,6 +8,7 @@
 #include "shared/icons.h"
 #include "shared/protocol.h"
 #include "xkit/application.h"
+#include <algorithm>
 #include <chrono>
 
 using namespace fbx::shared;
@@ -67,6 +68,7 @@ private:
         show();
         XApplication::announce(title_->getText());
         if (p == Page::Reinstall) askOnline();
+        if (p == Page::Copy) { asked_sticks_ = false; askSticks(); }
     }
     void show() {
         title_->setText(tr(recovery::titleOf(page_)));
@@ -75,7 +77,7 @@ private:
         bar_ = nullptr;
         focus_ = nullptr;
         left("Back", [this] { go(Page::Home); });
-        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password);
+        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password || page_ == Page::Copy);
         next_->setVisibility(true);
         switch (page_) {
         case Page::Unlock:    unlockPage(); break;
@@ -83,6 +85,7 @@ private:
         case Page::GoBack:    goBackPage(); break;
         case Page::Reinstall: reinstallPage(); break;
         case Page::Password:  passwordPage(); break;
+        case Page::Copy:      copyPage(); break;
         case Page::Working:   workingPage(); break;
         }
         enable();
@@ -104,6 +107,7 @@ private:
         if (page_ == Page::Unlock && system_.found) ok = ok && !password_.empty() && (system_.locked || !system_.admins.empty());
         if (page_ == Page::GoBack) ok = ok && !env_.empty();
         if (page_ == Page::Reinstall) ok = ok && online_;
+        if (page_ == Page::Copy) ok = ok && !stick_.empty() && !details_.people.empty();
         if (page_ == Page::Password) ok = ok && !*recovery::passwordWrong(new_, again_);
         next_->setDisabled(!ok);
         XApplication::requestFrame();
@@ -192,7 +196,7 @@ private:
             waiting_ = false;
             wipe(password_);
             wrong_say_ = why;
-            if (why.empty()) { looked_ = false; look(); }
+            if (why.empty()) { was_locked_ = true; looked_ = false; look(); }
             show();
             XApplication::announce(title_->getText());
         });
@@ -228,7 +232,39 @@ private:
         choice(ICON_DOWNLOAD, "Reinstall FreeBSD-X", "Your files, accounts and settings stay", [this] { go(Page::Reinstall); });
         choice(ICON_DRIVE, "Check the disk", "Reads all of it, and mends what it can", [this] { begin({.what = What::Check, .env = "", .login = "", .password_hash = ""}); });
         choice(ICON_LOCK, "Set a new password", "For anyone who has forgotten theirs", [this] { go(Page::Password); });
+        choice(ICON_FOLDER, "Copy files to a USB stick", "For when nothing else helps, or before the disk is erased", [this] { go(Page::Copy); });
         main("Restart", [this] { service_->restart(); });
+    }
+
+    void askSticks() {
+        service_->sticks([this](std::vector<recovery::Stick> now) {
+            const bool changed = !asked_sticks_ || !std::ranges::equal(now, sticks_, {}, &recovery::Stick::dev, &recovery::Stick::dev);
+            asked_sticks_ = true;
+            sticks_ = std::move(now);
+            if (std::ranges::find(sticks_, stick_, &recovery::Stick::dev) == sticks_.end()) stick_ = sticks_.size() == 1 ? sticks_[0].dev : "";
+            if (changed && page_ == Page::Copy) show();
+        });
+    }
+    void copyPage() {
+        say("Everything in that person's own folder is copied into a new folder on the stick. What's on the stick stays, and nothing on this computer is changed.");
+        add(setting("Whose files", nullptr, people(details_.people, person_, "Whose files")));
+        if (asked_sticks_ && sticks_.empty()) say("Put in a USB stick with enough room.", false);
+        for (const auto& s : sticks_) {
+            const bool picked = s.dev == stick_;
+            auto words = column({text(s.name, TextRole::Subtitle, false, picked ? 600 : 400), text(recovery::sizeOf(s.bytes), TextRole::Body, true)}, 2);
+            words->setFlexGrow(1.0f);
+            auto b = std::make_shared<ButtonWidget>(row({text(ICON_DRIVE, TextRole::Title), words, text(picked ? ICON_CHECK : "", TextRole::Subtitle)}, 16), [this, d = s.dev] { stick_ = d; show(); });
+            b->setPadding(14);
+            b->setBorderRadius(radius::card);
+            b->setBackgroundColor(picked ? ThemeRole::AccentSubtle : ThemeRole::Surface);
+            b->setAccessibilityLabel(s.name + (picked ? ", " + tr("chosen") : ""));
+            add(b);
+        }
+        if (was_locked_) say("The disk is encrypted, but the copies won't be: whoever has the stick can read them.");
+        main("Copy", [this] {
+            if (next_->isDisabled()) return;
+            begin({.what = What::Copy, .env = "", .login = details_.people[person_].login, .password_hash = "", .stick = stick_});
+        });
     }
 
     void goBackPage() {
@@ -301,6 +337,7 @@ private:
     // ── How it's going, and how it ended ─────────────────────────────────────
     void begin(const recovery::Action& a) {
         what_ = a.what;
+        ejected_.clear();
         waiting_ = true;                                        // (once, however often it's pressed)
         enable();
         service_->start(a, [this](const std::string& why) {
@@ -321,6 +358,7 @@ private:
         bar_->setFixedSize(668, 8);
         add(card(column({say_, bar_}, 12)));
         if (what_ == What::Check) say("On a large disk this takes a while. Stopping it does no harm.");
+        if (what_ == What::Copy) say("Leave the stick in until it's done.");
         if (what_ == What::Reinstall) say("Leave the computer on. If this is stopped, it still starts the way it did before.");
         if (recovery::canStop(what_)) add(row({button("Stop", [this] { service_->cancel(); }), push()}));
         sayProgress();
@@ -336,13 +374,20 @@ private:
     void endPage() {
         title_->setText(tr(recovery::endTitle(what_, progress_)));
         if (progress_.state == State::Failed) {
-            for (const auto& l : wrapped(tr(progress_.error))) add(text(l, TextRole::Subtitle));
+            const auto room = recovery::roomOf(progress_.error);
+            const std::string why = room.empty() ? tr(progress_.error) : trf("There isn't enough room on the stick. The files need {0}, and {1} is free.", {room[0], room[1]});
+            for (const auto& l : wrapped(why)) add(text(l, TextRole::Subtitle));
             if (what_ == What::Reinstall || what_ == What::GoBack) say("The computer still starts the way it did before.");
         } else if (progress_.state == State::Cancelled) {
-            say(what_ == What::Reinstall ? "The computer still starts the way it did before." : "Nothing was changed.");
+            say(what_ == What::Copy ? "What was copied until then is on the stick." : what_ == What::Reinstall ? "The computer still starts the way it did before." : "Nothing was changed.");
         } else if (what_ == What::GoBack) say("Restart, and the computer starts the version you chose.");
         else if (what_ == What::Reinstall) say("Restart, and sign in with the same name and password as before.");
         else if (what_ == What::Password) say("It works from the next start on.");
+        else if (what_ == What::Copy) {
+            for (const auto& l : wrapped(trf("They are in the folder \"{0}\" on the stick.", {progress_.folder}))) add(text(l, TextRole::Subtitle));
+            if (progress_.missed) for (const auto& l : wrapped(trf("{0} couldn't be copied: the disk couldn't read them, or the stick can't hold them.", {std::to_string(progress_.missed)}))) add(text(l, TextRole::Subtitle));
+            say(ejected_.empty() ? "Closing the stick. Leave it in…" : ejected_, ejected_.empty());
+        }
         else if (progress_.damage) say("Some files on it can't be read any more. Copy what matters to another disk soon: this one may be failing.");
         else say("All of it was read, and no errors are left.");
         const bool restart = recovery::thenRestart(what_, progress_);
@@ -359,17 +404,23 @@ private:
             if (p.state == State::Running) { sayProgress(); return; }
             show();
             XApplication::announce(title_->getText());
+            // (What's still on its way to the stick is written when it's closed.)
+            if (what_ == What::Copy && p.state == State::Done)
+                service_->eject(stick_, [this](const std::string& no) {
+                    ejected_ = no.empty() ? "You can take the stick out now." : no;
+                    if (page_ == Page::Working) show();
+                });
         });
     }
     void tick() {
         if (focus_) { if (XApplication::focusWidget(focus_)) focus_ = nullptr; XApplication::requestFrame(); }
         const bool working = page_ == Page::Working && progress_.state == State::Running;
-        if (!working && page_ != Page::Reinstall) return;
+        if (!working && page_ != Page::Reinstall && page_ != Page::Copy) return;
         XApplication::wakeIn(500);
         const auto now = Clock::now();
         if (now - asked_ < std::chrono::milliseconds(500)) return;
         asked_ = now;
-        if (working) follow(); else askOnline();
+        if (working) follow(); else if (page_ == Page::Copy) askSticks(); else askOnline();
     }
 
     std::unique_ptr<recovery::Service> service_;
@@ -379,8 +430,9 @@ private:
     recovery::Progress progress_;
     What what_ = What::Check;
     int admin_ = 0, person_ = 0;
-    std::string password_, new_, again_, env_, wrong_say_;
-    bool looked_ = false, waiting_ = false, following_ = false, asked_online_ = false, online_ = false;
+    std::string password_, new_, again_, env_, wrong_say_, stick_, ejected_;
+    bool looked_ = false, waiting_ = false, following_ = false, asked_online_ = false, online_ = false, asked_sticks_ = false, was_locked_ = false;
+    std::vector<recovery::Stick> sticks_;
     Clock::time_point asked_{};
     std::shared_ptr<FlexColumn> inside_, body_;
     std::shared_ptr<TextWidget> title_, wrong_, say_;

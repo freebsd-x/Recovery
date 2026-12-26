@@ -3,6 +3,7 @@
 #include "service.h"
 #include "shared/protocol.h"
 #include "xkit/xbus_client.h"
+#include <cstdlib>
 #include <cstring>
 #include <strings.h>
 
@@ -66,11 +67,32 @@ public:
     void online(std::function<void(bool)> then) override {
         call("Network", NetworkOpcode::GetStatus, 0u, [then = std::move(then)](const XBusMessage& m) { then(as<NetworkStatus>(m).is_connected_ != 0); });
     }
+    void sticks(std::function<void(std::vector<Stick>)> then) override {
+        there_.clear();
+        nextStick(0, std::move(then));
+    }
+    void eject(const std::string& stick, std::function<void(std::string)> then) override {
+        StickName n{};
+        put(n.dev_, stick);
+        call("Sticks", StickOpcode::Eject, n, [then = std::move(then)](const XBusMessage& m) {
+            const auto r = as<StickReply>(m);
+            then(r.ok_ ? "" : str(r.text_));
+        });
+    }
     void start(const Action& a, std::function<void(std::string)> then) override {
+        if (a.what != What::Copy) { ask(a, std::move(then)); return; }
+        StickName n{};                              // (open first: the root helper copies to where it is then)
+        put(n.dev_, a.stick);
+        call("Sticks", StickOpcode::Open, n, [this, a, then = std::move(then)](const XBusMessage& m) {
+            const auto r = as<StickReply>(m);
+            if (r.ok_) ask(a, then); else then(str(r.text_));
+        });
+    }
+    void ask(const Action& a, std::function<void(std::string)> then) {
         RecoveryAsk r{};
         r.what_ = static_cast<uint32_t>(a.what);
         put(r.name_, a.what == What::GoBack ? a.env : a.login);
-        put(r.hash_, a.password_hash);
+        put(r.hash_, a.what == What::Copy ? a.stick : a.password_hash);
         if (a.password_hash.size() >= sizeof(r.hash_)) { then("The password couldn't be set."); return; }
         call("Recovery", RecoveryOpcode::Start, r, [then = std::move(then)](const XBusMessage& m) {
             const auto s = as<InstallResult>(m);
@@ -87,6 +109,7 @@ public:
             p.say = str(r.say_);
             p.error = str(r.error_);
             p.damage = p.state == Progress::State::Done && p.error == "damage";
+            if (a_copy(p)) p.error.clear();
             then(p);
         });
     }
@@ -94,6 +117,25 @@ public:
     void restart() override { call("Power", PowerOpcode::Reboot, 0u); }
 
 private:
+    // "copied:<how many weren't>:<the folder>"
+    static bool a_copy(Progress& p) {
+        constexpr std::string_view kSaid = "copied:";
+        const size_t colon = p.error.find(':', kSaid.size());
+        if (p.state != Progress::State::Done || !p.error.starts_with(kSaid) || colon == std::string::npos) return false;
+        p.missed = std::strtoull(p.error.c_str() + kSaid.size(), nullptr, 10);
+        p.folder = p.error.substr(colon + 1);
+        return true;
+    }
+    void nextStick(uint32_t index, std::function<void(std::vector<Stick>)> then) {
+        call("Sticks", StickOpcode::List, index, [this, index, then = std::move(then)](const XBusMessage& m) {
+            const auto r = as<StickPage>(m);
+            const auto k = static_cast<StickKind>(r.stick_.kind_);
+            if (index < r.count_ && !r.stick_.unreadable_ && (k == StickKind::Stick || k == StickKind::Card))
+                there_.push_back({str(r.stick_.dev_), str(r.stick_.name_), r.stick_.bytes_});
+            if (index + 1 < r.count_ && index < 50) nextStick(index + 1, then);
+            else then(there_);
+        });
+    }
     static RecoveryRowKind kind(const RecoveryRow& r) { return static_cast<RecoveryRowKind>(r.kind_); }
     template <typename T>
     void call(const char* service, auto op, const T& payload, XBusClient::ResponseCallback then = nullptr) {
@@ -116,6 +158,7 @@ private:
 
     XBusClient& bus_;
     std::vector<RecoveryRow> found_;
+    std::vector<Stick> there_;
 };
 
 }  // namespace

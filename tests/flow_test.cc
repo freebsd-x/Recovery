@@ -25,3 +25,16 @@ TEST(RecoveryFlow, Passwords) {
     EXPECT_STRNE(passwordWrong("correct horse", "correct hors"), "");
     EXPECT_STRNE(passwordWrong("", ""), "");
 }
+TEST(RecoveryFlow, Copying) {
+    EXPECT_EQ(sizeOf(15'518'924'800), "15.5 GB");
+    EXPECT_EQ(sizeOf(256'060'514'304), "256 GB");
+    EXPECT_EQ(sizeOf(512'000), "0.5 MB");
+    EXPECT_EQ(roomOf("room:20000000000:4100000000"), (std::vector<std::string>{"20 GB", "4.1 GB"}));
+    EXPECT_TRUE(roomOf("The stick is full").empty());
+    EXPECT_TRUE(roomOf("room:1").empty());
+    Progress p{.state = Progress::State::Done};
+    EXPECT_STREQ(endTitle(What::Copy, p), "The files are copied");
+    p.missed = 2;
+    EXPECT_STREQ(endTitle(What::Copy, p), "Most files are copied");
+    EXPECT_FALSE(thenRestart(What::Copy, p));
+}
