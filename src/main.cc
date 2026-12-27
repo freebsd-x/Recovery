@@ -48,6 +48,12 @@ public:
         XApplication::windowSize(w, h);
         if (w > 0) fit(w);
         look();
+        XApplication::setOnEscape([this] {                     // Back, where there's one
+            if (!back_->isVisible() || back_->accessibilityLabel() != tr("Back") || !back_->onPressed()) return false;
+            const auto back = back_->onPressed();              // (its own: the page made anew gives it another)
+            back();
+            return true;
+        });
         XApplication::setOnFrame([this] { tick(); });
     }
 
