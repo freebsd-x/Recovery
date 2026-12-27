@@ -26,11 +26,11 @@ struct Details {                            // only once unlocked
     bool fresh = false;                     // the system as it was installed is kept: Reset can be done
 };
 
-enum class What : uint8_t { GoBack, Reinstall, Check, Password, Copy, Reset };
+enum class What : uint8_t { GoBack, Reinstall, Check, Password, Copy, Reset, Erase };
 struct Action {
     What what = What::Check;
     std::string env;                        // GoBack
-    std::string login, password_hash;       // Password; Copy: whose files
+    std::string login, password_hash;       // Password; Copy: whose files; Erase: "quick", or "" (written over too)
     std::string stick = {};                 // Copy: to which, "da0s1"
 };
 struct Stick { std::string dev, name; uint64_t bytes = 0; };
@@ -40,7 +40,7 @@ struct Progress {
     State state = State::Idle;
     int percent = -1;                       // -1: not known
     std::string say, error;
-    bool damage = false;                    // Check, Done: something couldn't be mended
+    bool damage = false;                    // Done. Check: something couldn't be mended; Erase: something is left
     uint64_t missed = 0;                    // Copy, Done: files that couldn't be copied,
     std::string folder = {};                // and where the others are
 };

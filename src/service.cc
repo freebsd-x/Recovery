@@ -109,7 +109,7 @@ public:
             p.percent = static_cast<int>(std::min(r.percent_, 100u));
             p.say = str(r.say_);
             p.error = str(r.error_);
-            p.damage = p.state == Progress::State::Done && p.error == "damage";
+            p.damage = p.state == Progress::State::Done && (p.error == "damage" || p.error == "left");
             if (a_copy(p)) p.error.clear();
             then(p);
         });

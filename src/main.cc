@@ -64,6 +64,7 @@ private:
         page_ = p;
         wrong_say_.clear();
         if (p == Page::GoBack) env_.clear();
+        if (p == Page::Erase) { sure_ = false; over_ = true; }
         if (p == Page::Password) { wipe(new_); wipe(again_); }
         show();
         XApplication::announce(title_->getText());
@@ -76,8 +77,8 @@ private:
         wrong_ = say_ = nullptr;
         bar_ = nullptr;
         focus_ = nullptr;
-        left("Back", [this] { go(Page::Home); });
-        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password || page_ == Page::Copy || page_ == Page::Reset);
+        left("Back", [this] { go(page_ == Page::Erase ? Page::Reset : Page::Home); });
+        back_->setVisibility(page_ == Page::GoBack || page_ == Page::Reinstall || page_ == Page::Password || page_ == Page::Copy || page_ == Page::Reset || page_ == Page::Erase);
         next_->setVisibility(true);
         switch (page_) {
         case Page::Unlock:    unlockPage(); break;
@@ -87,6 +88,7 @@ private:
         case Page::Password:  passwordPage(); break;
         case Page::Copy:      copyPage(); break;
         case Page::Reset:     resetPage(); break;
+        case Page::Erase:     erasePage(); break;
         case Page::Working:   workingPage(); break;
         }
         enable();
@@ -108,6 +110,7 @@ private:
         if (page_ == Page::Unlock && system_.found) ok = ok && !password_.empty() && (system_.locked || !system_.admins.empty());
         if (page_ == Page::GoBack) ok = ok && !env_.empty();
         if (page_ == Page::Reinstall) ok = ok && online_;
+        if (page_ == Page::Erase) ok = ok && sure_;
         if (page_ == Page::Copy) ok = ok && !stick_.empty() && !details_.people.empty();
         if (page_ == Page::Password) ok = ok && !*recovery::passwordWrong(new_, again_);
         next_->setDisabled(!ok);
@@ -314,7 +317,27 @@ private:
                          line(ICON_CHECK, "The system there is now is kept, to go back to"),
                          line(ICON_WARNING, "Programs you added have to be added again"),
                          line(ICON_WARNING, "Updates since then have to be installed again")}, 10)));
+        add(setting("Giving the computer away?", text(tr("Everyone's files and accounts can be removed too"), TextRole::Body, true),
+                    button("Remove everything…", [this] { go(Page::Erase); })));
         main("Reset", [this] { begin({.what = What::Reset, .env = "", .login = "", .password_hash = ""}); });
+    }
+    void erasePage() {
+        say("For giving the computer away. It can't be undone.");
+        add(card(column({line(ICON_WARNING, "Everyone's files, accounts and networks are erased"),
+                         line(ICON_WARNING, "So are earlier versions, and all else on this disk but Recovery"),
+                         line(ICON_CHECK, "The next start asks who will use the computer")}, 10)));
+        auto over = std::make_shared<SwitchWidget>(over_, [this](bool on) { over_ = on; });
+        over->setAccessibilityLabel(tr("Write over what was erased"));
+        add(setting("Write over what was erased", text(tr("So that it can't be brought back. It takes as long as filling the disk once"), TextRole::Body, true), over));
+        if (was_locked_) say("The disk stays encrypted, with the password it has now. Whoever gets the computer needs it, and can change it in Settings.");
+        else say("An SSD keeps a few spare parts that no program can reach, so a little may be left in them.");
+        auto sure = std::make_shared<CheckboxWidget>(sure_, [this](bool on) { sure_ = on; enable(); });
+        sure->setAccessibilityLabel(tr("I have copied what I want to keep"));
+        add(setting("I have copied what I want to keep", nullptr, sure));
+        main("Remove everything", [this] {
+            if (next_->isDisabled()) return;
+            begin({.what = What::Erase, .env = "", .login = over_ ? "" : "quick", .password_hash = ""});
+        });
     }
     void reinstallPage() {
         say("The newest FreeBSD-X is downloaded and put in beside the one there is now.");
@@ -368,6 +391,7 @@ private:
         bar_->setFixedSize(668, 8);
         add(card(column({say_, bar_}, 12)));
         if (what_ == What::Check) say("On a large disk this takes a while. Stopping it does no harm.");
+        if (what_ == What::Erase) say("Leave the computer on until it's done.");
         if (what_ == What::Copy) say("Leave the stick in until it's done.");
         if (what_ == What::Reinstall) say("Leave the computer on. If this is stopped, it still starts the way it did before.");
         if (recovery::canStop(what_)) add(row({button("Stop", [this] { service_->cancel(); }), push()}));
@@ -392,6 +416,7 @@ private:
             say(what_ == What::Copy ? "What was copied until then is on the stick." : what_ == What::Reinstall ? "The computer still starts the way it did before." : "Nothing was changed.");
         } else if (what_ == What::GoBack) say("Restart, and the computer starts the version you chose.");
         else if (what_ == What::Reinstall) say("Restart, and sign in with the same name and password as before.");
+        else if (what_ == What::Erase) say(progress_.damage ? "Something couldn't be erased or written over. Before you give the computer away, install FreeBSD-X on it again from a stick: that erases the whole disk." : "The next start asks who will use the computer. It can be turned off now.");
         else if (what_ == What::Reset) say("Restart, and sign in with the same name and password as before. Then look for updates in Settings.");
         else if (what_ == What::Password) say("It works from the next start on.");
         else if (what_ == What::Copy) {
@@ -442,7 +467,7 @@ private:
     What what_ = What::Check;
     int admin_ = 0, person_ = 0;
     std::string password_, new_, again_, env_, wrong_say_, stick_, ejected_;
-    bool looked_ = false, waiting_ = false, following_ = false, asked_online_ = false, online_ = false, asked_sticks_ = false, was_locked_ = false;
+    bool looked_ = false, waiting_ = false, following_ = false, asked_online_ = false, online_ = false, asked_sticks_ = false, was_locked_ = false, sure_ = false, over_ = true;
     std::vector<recovery::Stick> sticks_;
     Clock::time_point asked_{};
     std::shared_ptr<FlexColumn> inside_, body_;
