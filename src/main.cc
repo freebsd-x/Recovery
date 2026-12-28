@@ -142,7 +142,11 @@ private:
             if (page_ == Page::Password && wrong_) wrong_->setText(tr(recovery::passwordWrong(new_, again_)));
             enable();
         });
-        f->setOnSubmit([submit = std::move(submit)](const std::string&) { XApplication::post(submit); });
+        // (With something missing, on to the next field.)
+        f->setOnSubmit([this, submit = std::move(submit)](const std::string& s) {
+            if (next_->isDisabled() && !waiting_ && !s.empty()) XApplication::post([] { XApplication::moveFocus(true); });
+            else XApplication::post(submit);
+        });
         return f;
     }
     // Which person: by name, or a list to choose from when there are more.
@@ -268,6 +272,7 @@ private:
             b->setPadding(14);
             b->setBorderRadius(radius::card);
             b->setBackgroundColor(picked ? ThemeRole::AccentSubtle : ThemeRole::Surface);
+            b->setKey("stick:" + s.dev);
             b->setAccessibilityLabel(s.name + (picked ? ", " + tr("chosen") : ""));
             add(b);
         }
@@ -298,6 +303,7 @@ private:
             b->setBorderRadius(radius::card);
             b->setBackgroundColor(picked ? ThemeRole::AccentSubtle : ThemeRole::Surface);
             b->setDisabled(e.now);
+            b->setKey("env:" + e.name);                              // (chosen, it's called something else: the keyboard stays on it)
             b->setAccessibilityLabel(title + (e.now ? ", " + tr("In use now") : picked ? ", " + tr("chosen") : ""));
             add(b);
         }
