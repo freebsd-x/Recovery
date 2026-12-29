@@ -328,6 +328,7 @@ private:
         add(card(column({line(ICON_CHECK, "Everyone's files, accounts and networks stay"),
                          line(ICON_CHECK, "The system there is now is kept, to go back to"),
                          line(ICON_WARNING, "Programs you added have to be added again"),
+                         line(ICON_WARNING, "Changes made to the system's own files are undone"),
                          line(ICON_WARNING, "Updates since then have to be installed again")}, 10)));
         add(setting("Giving the computer away?", text(tr("Everyone's files and accounts can be removed too"), TextRole::Body, true),
                     button("Remove everything…", [this] { go(Page::Erase); })));
